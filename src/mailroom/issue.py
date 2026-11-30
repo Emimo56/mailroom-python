@@ -1,4 +1,4 @@
-def split_off_footer(issue_text):
+def split_off_footer(issue_text: str) -> tuple[str, bool]:
     lines = issue_text.split("\n")
     while len(lines) > 0 and lines[-1].strip() == "":
         lines = lines[:-1]

@@ -1,7 +1,7 @@
 from mailroom.issue import split_off_footer
 
 
-def check_subject(issue_text):
+def check_subject(issue_text: str) -> list[str]:
     lines = issue_text.split("\n")
 
     problems = []
@@ -26,7 +26,7 @@ def check_subject(issue_text):
     return problems
 
 
-def check_preview(issue_text):
+def check_preview(issue_text: str) -> list[str]:
     lines = issue_text.split("\n")
     preview_line = None
     for line in lines:
@@ -45,7 +45,7 @@ def check_preview(issue_text):
     return problems
 
 
-def check_greeting(issue_text):
+def check_greeting(issue_text: str) -> list[str]:
     lines = issue_text.split("\n")
     has_greeting_line = False
     for line in lines:
@@ -59,7 +59,7 @@ def check_greeting(issue_text):
     return problems
 
 
-def check_links(issue_text):
+def check_links(issue_text: str) -> list[str]:
     body_text, _ = split_off_footer(issue_text)
 
     link_count = 0
@@ -79,7 +79,7 @@ def check_links(issue_text):
     return problems
 
 
-def check_footer(issue_text):
+def check_footer(issue_text: str) -> list[str]:
     _, has_footer = split_off_footer(issue_text)
 
     problems = []
@@ -88,7 +88,7 @@ def check_footer(issue_text):
     return problems
 
 
-def check_issue(issue_text):
+def check_issue(issue_text: str) -> list[str]:
     problems = []
     for problem in check_subject(issue_text):
         problems.append(problem)

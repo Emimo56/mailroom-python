@@ -1,14 +1,14 @@
 from datetime import date, timedelta
 
 
-def read_subscribers(path):
+def read_subscribers(path: str) -> str:
     file = open(path)
     text = file.read()
     file.close()
     return text
 
 
-def count_by_group(text):
+def count_by_group(text: str) -> dict[str, int]:
     lines = text.strip().split("\n")
     rows = lines[1:]
     counts = {}
@@ -22,7 +22,7 @@ def count_by_group(text):
     return counts
 
 
-def count_emails(text):
+def count_emails(text: str) -> int:
     lines = text.strip().split("\n")
     rows = lines[1:]
     count = 0
@@ -34,7 +34,7 @@ def count_emails(text):
     return count
 
 
-def build_subscribers_report(text):
+def build_subscribers_report(text: str) -> str:
     groups = count_by_group(text)
     total = sum(groups.values())
     lines = [f"Total subscribers: {total}"]
@@ -43,7 +43,7 @@ def build_subscribers_report(text):
     return "\n".join(lines)
 
 
-def count_recent_subscribers(text, run_date, since_days):
+def count_recent_subscribers(text: str, run_date: date, since_days: int) -> int:
     lines = text.strip().split("\n")
     rows = lines[1:]
     cutoff = run_date - timedelta(days=since_days)
@@ -56,7 +56,7 @@ def count_recent_subscribers(text, run_date, since_days):
     return count
 
 
-def count_subscribers_since(text, since_date, run_date):
+def count_subscribers_since(text: str, since_date: date, run_date: date) -> int:
     lines = text.strip().split("\n")
     rows = lines[1:]
     count = 0

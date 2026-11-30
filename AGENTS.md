@@ -5,7 +5,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 
 - Use uv for everything (`uv add`, `uv run`, `uv sync`, etc.) — never call `pip` or a bare `python` directly.
 - Never use a real person's email address. Use `@example.com` for subscriber data, and `@resend.dev` for practice sends.
-- Commit and push after every step.
+- Show me the changes and wait for my go-ahead before committing or pushing anything.
 - Behaviors first: I give the expected answers, you write them as tests, show them failing, then write the code.
 - Keep `notes.md` updated with every question I ask and the answer, as we go. Separate each question-and-answer pair with `---`.
 - Never read today's date inside the logic. Pass the run date in.
@@ -19,6 +19,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - A link inside the footer doesn't count toward the one-link limit.
 - One module per job.
 - Only the commands module prints.
+- Every function has type hints, and pyright must be clean.
 
 ## How I learn
 

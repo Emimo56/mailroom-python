@@ -11,7 +11,7 @@ from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
 
 
-def main():
+def main() -> None:
     command = sys.argv[1]
     options = sys.argv[2:]
 

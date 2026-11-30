@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
 
-def next_send_date(run_date):
+def next_send_date(run_date: date) -> date:
     if run_date.month == 12:
         year = run_date.year + 1
         month = 1

@@ -143,3 +143,15 @@ Q: Five earlier decisions had been recorded but never implemented in `mailroom.p
 A: Yes to all five. Greeting: only on a line that starts with `"Hi"` — `{{first_name}}` appearing anywhere else in the file doesn't count. Footer: keep the two-line shape (a disclosure line, then an unsubscribe line), but neither has to match exact wording — the unsubscribe line just needs to mention "unsubscribe" (any case) and contain the literal `{{unsubscribe_url}}` placeholder, and the disclosure line just needs to be non-empty. `check_links` now counts occurrences of `"http://"` or `"https://"` instead of only `"](http"`, so a bare URL counts; it also runs only on the text before the footer, so a link inside the footer doesn't count toward the limit.
 
 ---
+
+Q: Add a test that calls the 30-day function (`count_recent_subscribers`) with the run date as the text `"2026-11-20"`. Run it, and show exactly what happens.
+
+A: Added the test, passing the plain string `"2026-11-20"` instead of a `date`. It fails with `TypeError: unsupported operand type(s) for -: 'str' and 'datetime.timedelta'` on the line `cutoff = run_date - timedelta(days=since_days)` in `count_recent_subscribers` — you can subtract a `timedelta` from a `date`, but not from a `str`.
+
+---
+
+Q: Add type hints to every function, and `pyright` (added as a dev dependency with `uv add --dev pyright`). Run it, fix the call rather than the hint, and record the rule in `AGENTS.md`.
+
+A: Added a type hint to every function in `src/mailroom/` and `test_mailroom.py`. Running `uv run pyright` found one error: the string-run-date test from the entry above passed `"2026-11-20"` where `count_recent_subscribers` is hinted to take a `date`. Fixed the call, not the hint — changed it to `date.fromisoformat("2026-11-20")` and renamed the test to `test_recent_subscribers_with_run_date_parsed_from_text_is_7`, since it now checks that a date parsed from text still works, not a bare string. `uv run pyright` is clean (0 errors) and all 32 tests pass.
+
+---
