@@ -66,16 +66,3 @@ def count_subscribers_since(text, since_date, run_date):
         if joined_on >= since_date and joined_on <= run_date:
             count = count + 1
     return count
-
-
-def next_send_date(run_date):
-    if run_date.month == 12:
-        year = run_date.year + 1
-        month = 1
-    else:
-        year = run_date.year
-        month = run_date.month + 1
-    candidate = date(year, month, 1)
-    while candidate.weekday() != 0:
-        candidate = candidate + timedelta(days=1)
-    return candidate

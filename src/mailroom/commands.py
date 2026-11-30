@@ -6,8 +6,8 @@ from mailroom.subscribers import (
     build_subscribers_report,
     count_recent_subscribers,
     count_subscribers_since,
-    next_send_date,
 )
+from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
 
 
