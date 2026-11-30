@@ -17,6 +17,8 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - A link is any occurrence of `http://` or `https://`, not only Markdown-style `[text](http...)` links.
 - The footer keeps its two-line shape (disclosure line, then unsubscribe line) at the end of the file, but neither line needs exact wording — the unsubscribe line just needs the word "unsubscribe" (any case) and the literal `{{unsubscribe_url}}` placeholder.
 - A link inside the footer doesn't count toward the one-link limit.
+- One module per job.
+- Only the commands module prints.
 
 ## How I learn
 

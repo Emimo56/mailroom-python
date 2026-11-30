@@ -21,9 +21,9 @@ wheels = [
 ]
 
 [[package]]
-name = "mailroom"
+name = "mailroom-python"
 version = "0.1.0"
-source = { virtual = "." }
+source = { editable = "." }
 
 [package.dev-dependencies]
 dev = [

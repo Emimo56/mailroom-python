@@ -1,0 +1,68 @@
+import sys
+from datetime import date
+
+from mailroom.subscribers import (
+    read_subscribers,
+    build_subscribers_report,
+    count_recent_subscribers,
+    count_subscribers_since,
+    next_send_date,
+)
+from mailroom.checks import check_issue
+
+
+def main():
+    command = sys.argv[1]
+    options = sys.argv[2:]
+
+    since_days = None
+    since_text = None
+    run_date_text = None
+    i = 0
+    while i < len(options):
+        if options[i] == "--since-days":
+            since_days = int(options[i + 1])
+            i = i + 2
+        elif options[i] == "--since":
+            since_text = options[i + 1]
+            i = i + 2
+        elif options[i] == "--run-date":
+            run_date_text = options[i + 1]
+            i = i + 2
+        else:
+            i = i + 1
+
+    if run_date_text:
+        run_date = date.fromisoformat(run_date_text)
+    else:
+        run_date = date.today()
+
+    if command == "subscribers":
+        text = read_subscribers("data/subscribers.csv")
+        if since_text:
+            since_date = date.fromisoformat(since_text)
+            count = count_subscribers_since(text, since_date, run_date)
+            print(f"Subscribers since {since_date}: {count}")
+        elif since_days:
+            count = count_recent_subscribers(text, run_date, since_days)
+            print(f"Subscribers in the last {since_days} days: {count}")
+        else:
+            print(build_subscribers_report(text))
+    elif command == "next-send":
+        print(next_send_date(run_date))
+    elif command == "check":
+        path = options[0]
+        file = open(path)
+        issue_text = file.read()
+        file.close()
+        problems = check_issue(issue_text)
+        if problems:
+            for problem in problems:
+                print(problem)
+            sys.exit(1)
+        else:
+            print("OK")
+
+
+if __name__ == "__main__":
+    main()
