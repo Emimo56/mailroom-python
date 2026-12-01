@@ -19,8 +19,10 @@ from mailroom.checks import (
     check_issue,
 )
 from mailroom.issue import Issue
+from mailroom.signups import read_signups, parse_signups
 
 DATA_PATH = "data/subscribers.csv"
+SIGNUPS_PATH = "data/new-signups.csv"
 
 
 def test_read_subscribers_returns_a_string() -> None:
@@ -271,3 +273,31 @@ def test_personalize_fills_in_first_name_and_leaves_unsubscribe_url_alone() -> N
     assert "Hi Ayesha," in result, f"expected 'Hi Ayesha,' in the result, got:\n{result}"
     assert "{{first_name}}" not in result, f"expected no {{{{first_name}}}} left, got:\n{result}"
     assert "{{unsubscribe_url}}" in result, f"expected {{{{unsubscribe_url}}}} left untouched, got:\n{result}"
+
+
+def test_new_signups_accepted_rows_are_maria_sara_tom_ines() -> None:
+    results = parse_signups(read_signups(SIGNUPS_PATH))
+    accepted_names = [result.first_name for result in results if result.accepted]
+    expected = ["Maria", "Sara", "Tom", "Ines"]
+    assert accepted_names == expected, f"expected {expected}, got {accepted_names}"
+
+
+def test_new_signups_rejected_rows_are_omar_lena_kofi_hana() -> None:
+    results = parse_signups(read_signups(SIGNUPS_PATH))
+    rejected_names = [result.first_name for result in results if not result.accepted]
+    expected = ["Omar", "Lena", "Kofi", "Hana"]
+    assert rejected_names == expected, f"expected {expected}, got {rejected_names}"
+
+
+def test_rejected_rows_have_a_reason() -> None:
+    results = parse_signups(read_signups(SIGNUPS_PATH))
+    for result in results:
+        if not result.accepted:
+            assert result.reason, f"expected a reason for {result.first_name}, got {result.reason!r}"
+
+
+def test_accepted_rows_have_no_reason() -> None:
+    results = parse_signups(read_signups(SIGNUPS_PATH))
+    for result in results:
+        if result.accepted:
+            assert result.reason is None, f"expected no reason for {result.first_name}, got {result.reason!r}"

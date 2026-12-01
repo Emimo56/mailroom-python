@@ -1,12 +1,22 @@
-from dataclasses import dataclass
 from datetime import date
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, field_validator
+
+Group = Literal["tea-curious", "gift-buyers", "daily-drinkers"]
 
 
-@dataclass
-class Subscriber:
+class Subscriber(BaseModel):
     first_name: str
     last_name: str
-    email: str
-    group: str
+    email: EmailStr
+    group: Group
     joined_on: date
     consent: str
+
+    @field_validator("consent")
+    @classmethod
+    def consent_is_not_empty(cls, value: str) -> str:
+        if value.strip() == "":
+            raise ValueError("consent must not be empty")
+        return value

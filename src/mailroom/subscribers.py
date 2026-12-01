@@ -17,13 +17,15 @@ def parse_subscribers(text: str) -> list[Subscriber]:
     for row in rows:
         fields = row.split(",")
         subscribers.append(
-            Subscriber(
-                first_name=fields[0],
-                last_name=fields[1],
-                email=fields[2],
-                group=fields[3],
-                joined_on=date.fromisoformat(fields[4]),
-                consent=fields[5],
+            Subscriber.model_validate(
+                {
+                    "first_name": fields[0],
+                    "last_name": fields[1],
+                    "email": fields[2],
+                    "group": fields[3],
+                    "joined_on": fields[4],
+                    "consent": fields[5],
+                }
             )
         )
     return subscribers
