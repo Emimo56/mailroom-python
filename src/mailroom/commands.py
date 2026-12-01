@@ -3,12 +3,14 @@ from datetime import date
 
 from mailroom.subscribers import (
     read_subscribers,
+    parse_subscribers,
     build_subscribers_report,
     count_recent_subscribers,
     count_subscribers_since,
 )
 from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
+from mailroom.issue import Issue
 
 
 def main() -> None:
@@ -39,15 +41,16 @@ def main() -> None:
 
     if command == "subscribers":
         text = read_subscribers("data/subscribers.csv")
+        subscribers = parse_subscribers(text)
         if since_text:
             since_date = date.fromisoformat(since_text)
-            count = count_subscribers_since(text, since_date, run_date)
+            count = count_subscribers_since(subscribers, since_date, run_date)
             print(f"Subscribers since {since_date}: {count}")
         elif since_days:
-            count = count_recent_subscribers(text, run_date, since_days)
+            count = count_recent_subscribers(subscribers, run_date, since_days)
             print(f"Subscribers in the last {since_days} days: {count}")
         else:
-            print(build_subscribers_report(text))
+            print(build_subscribers_report(subscribers))
     elif command == "next-send":
         print(next_send_date(run_date))
     elif command == "check":
@@ -55,7 +58,8 @@ def main() -> None:
         file = open(path)
         issue_text = file.read()
         file.close()
-        problems = check_issue(issue_text)
+        issue = Issue(issue_text)
+        problems = check_issue(issue)
         if problems:
             for problem in problems:
                 print(problem)
