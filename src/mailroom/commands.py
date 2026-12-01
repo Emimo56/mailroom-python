@@ -11,7 +11,7 @@ from mailroom.subscribers import (
 from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
-from mailroom.signups import read_signups, parse_signups
+from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
 
 
 def main() -> None:
@@ -69,12 +69,16 @@ def main() -> None:
             print("OK")
     elif command == "import":
         path = options[0]
-        results = parse_signups(read_signups(path))
-        for result in results:
-            if result.accepted:
-                print(f"{result.first_name} {result.last_name}: accepted")
-            else:
-                print(f"{result.first_name} {result.last_name}: rejected ({result.reason})")
+        try:
+            text = read_signups(path)
+        except SignupsFileProblem as error:
+            print(error)
+            sys.exit(2)
+        report = parse_signups(text, run_date)
+        if report.problems:
+            for problem in report.problems:
+                print(f"Row {problem.row}: {problem.field}: {problem.message}")
+            sys.exit(1)
 
 
 if __name__ == "__main__":

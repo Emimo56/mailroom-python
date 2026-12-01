@@ -167,3 +167,67 @@ Q: Replace `Subscriber` with a Pydantic model that checks an email address, one 
 A: Before writing anything, I stopped to ask about one real choice: how the email field should check that an address "looks like one" — Pydantic's built-in `EmailStr` (needs the extra `email-validator` package) versus a plain `str` with a small custom check for `"@"`. You picked `EmailStr`, so `uv add "pydantic[email]"` went in as the project's first dependency. Wrote the four new tests first in `test_mailroom.py`, importing `read_signups`/`parse_signups` from a `mailroom.signups` module that didn't exist yet — ran `uv run pytest` and got `ModuleNotFoundError: No module named 'mailroom.signups'`, as expected. Then: turned `Subscriber` (`src/mailroom/subscriber.py`) from a dataclass into a Pydantic `BaseModel` — `email: EmailStr`, `group` restricted to exactly `"tea-curious"`, `"gift-buyers"`, or `"daily-drinkers"` via `typing.Literal`, `joined_on: date` (Pydantic itself rejects a string that isn't a real calendar date), and a `field_validator` on `consent` that raises if it's empty after stripping. Added a new module `src/mailroom/signups.py` for the import job (one module per job): `read_signups` reads the raw file text, and `parse_signups` turns each row into a `SignupResult` (`first_name`, `last_name`, `accepted`, `subscriber`, `reason`) by trying `Subscriber.model_validate(...)` and catching `pydantic.ValidationError` for the rows that fail, turning the first validation error into a one-line reason like `"group: Input should be 'tea-curious', 'gift-buyers' or 'daily-drinkers'"`. Used `model_validate` with a plain dict instead of calling `Subscriber(...)` with keyword arguments, both here and in `parse_subscribers`, because pyright treats the model's keyword constructor as expecting the already-validated types (a real `Group` literal, a real `date`), not raw strings — `model_validate` is the one meant for untyped external data, so pyright stays clean without weakening the model's own types. Added `mailroom import <file>` to `commands.py`, printing `"{first_name} {last_name}: accepted"` or `"{first_name} {last_name}: rejected ({reason})"` per row. All 8 rows came out exactly as predicted: Omar (no email), Lena (empty consent), Kofi ("Gift Buyers" doesn't match any of the three exact group names), and Hana (date `21/10/2026` isn't a real ISO date) rejected; Maria, Sara, Tom, and Ines accepted. All 38 tests pass, `uv run pyright` is clean. Added the rule to `AGENTS.md`: data from outside goes through the model before any code uses it.
 
 ---
+
+Q: Two accepted rows from `data/new-signups.csv` are still wrong: Sara (`sara.ali@gmail.com`) is not at `@example.com`, and Tom (`joined_on` `2027-01-15`) joined after the run date. Add our own rules for both, tests first. Why can't the date rule live inside the `Subscriber` model?
+
+A: The date rule can't live in the model because the model has no run date to compare against, and the project rule is to never read today's date inside logic and always pass the run date in — baking it into `Subscriber` would mean threading a run date through `parse_subscribers` too, which has no business needing one. `Subscriber` is also shared by two different jobs (reading the existing subscriber list, and validating new signups), and "joined after this run" is a signups-import policy, not a fact about what a subscriber *is* — one module per job. And unlike `EmailStr`/consent, which are true-or-false regardless of when you ask, "did they join after this run" depends on which run you're asking about, so it's a business-timing check, not a structural one — it belongs in `signups.py`, which can take `run_date` directly. Kept the email-domain rule there too, for a related reason: `Subscriber` validates email *format*, and a domain policy like "must be `@example.com`" only applies to the signups-import job, not to every place `Subscriber` is used. You gave me the run date to use (2026-11-20, matching the existing subscriber tests) and the exact reason text for each (`"email: must be @example.com"`, `"joined_on: cannot be after the run date"`), since you decide the test cases and their answers. Wrote six tests first in `test_mailroom.py` (updated the accepted/rejected-names tests to the new answer — Maria and Ines accepted; Omar, Lena, Kofi, Hana, Sara, Tom rejected — plus two new tests checking Sara's and Tom's exact reason text), all calling `parse_signups(text, run_date)`, a signature that didn't exist yet. Ran `uv run pytest` and got `TypeError: parse_signups() takes 1 positional argument but 2 were given` on all six, as expected. Then added `run_date: date` as a required second parameter to `parse_signups`, and a `_describe_signup_rule_violation` helper that runs only after a row already passes `Subscriber.model_validate` — checks `email.endswith("@example.com")` first, then `joined_on > run_date`, returning the matching reason or `None`. Updated the one other call site, `commands.py`'s `import` command, to pass the `run_date` it already parses from `--run-date` or `date.today()`. All 40 tests pass, `uv run pyright` is clean.
+
+---
+
+Q: How do I run the command `uv run mailroom import data/new-signups.csv --run-date 2026-11-20`?
+
+A: Open a terminal in VS Code (**Terminal → New Terminal**), make sure it is in the `mailroom-python` folder, type or paste the command without any surrounding quotes, and press Enter.
+
+---
+
+Q: How do I run that import command in the debugger?
+
+A: Install the Python and Python Debugger extensions, select the `.venv` interpreter, create `.vscode/launch.json` with a `debugpy` configuration that runs the module `mailroom.commands` with the args `import`, `data/new-signups.csv`, `--run-date`, `2026-11-20`, set a breakpoint (for example on line 72 of `commands.py`), and press F5. F10 steps over, F11 steps into, F5 continues, Shift+F5 stops.
+
+---
+
+Q: How do I run the tests in debug mode?
+
+A: In VS Code, run **Python: Configure Tests** from the Command Palette, choose **pytest** and the root directory. Set a breakpoint in a test or in the code it calls, open the Testing panel (the flask icon), and click the **Debug Test** button (the play icon with a bug) next to one test, the file, or the whole list. No `launch.json` entry is needed.
+
+---
+
+Q: Make bad data on import a report, not a crash — reading signups should return the good subscribers and every problem with its row and field, the import command should print all the problems and exit 1, and a missing file or a wrong header should stop everything with one plain sentence (no traceback) and exit 2. `data/new-signups.csv` gives 2 good subscribers and 6 problems — what scope, row-numbering convention, and exact wording?
+
+A: You scoped this to the `import` command only (`parse_subscribers`/`subscribers` command is untouched), chose file-line-number row counting (the header is row 1, so Maria's row is row 2), and chose one problem per invalid field on a row rather than stopping at the first. For the two file-level stops: a missing file prints `"File not found: <path>"`, and a header that doesn't match `first_name,last_name,email,group,joined_on,consent` exactly prints `"Expected columns: first_name,last_name,email,group,joined_on,consent"` — both exit 2. You also decided the per-row accepted lines go away entirely; the import command now only prints problems, one per line as `"Row {row}: {field}: {message}"`, and exits 1 if there are any.
+
+Replaced the old `SignupResult` design (`accepted`/`subscriber`/`reason` per row) with two new dataclasses in `signups.py`: `Problem` (`row`, `field`, `message`) and `SignupsReport` (`subscribers: list[Subscriber]`, `problems: list[Problem]`). `read_signups` now opens the file and checks its header before `parse_signups` ever runs, raising a new `SignupsFileProblem` exception (carrying the plain sentence) for a missing file or a mismatched header; `parse_signups` returns a `SignupsReport` instead of a list, turning every entry from `error.errors()` into its own `Problem` (so a row bad in two fields now reports twice) and keeping the `@example.com`/run-date rule checks as `Problem`s too. `commands.py`'s `import` command catches `SignupsFileProblem` and exits 2, otherwise prints each problem and exits 1 if there were any — the accepted-row print is gone.
+
+Wrote the new tests first in `test_mailroom.py`, replacing the old accept/reject tests: counts (2 subscribers, 6 problems), the good names (Maria, Ines), the problem rows (`[3, 4, 5, 6, 7, 8]`) and fields (`["email", "consent", "group", "joined_on", "email", "joined_on"]`), Sara's and Tom's exact messages, and two new tests using `pytest.raises(SignupsFileProblem)` — one against a path that doesn't exist, one against a new fixture `data/bad-header-signups.csv` with a renamed column. Ran `uv run pytest` first and got `ImportError: cannot import name 'SignupsFileProblem'`, as expected, since nothing existed yet. All 42 tests pass after the rewrite, `uv run pyright` is clean, and a manual run of `uv run mailroom import` confirmed all three paths by hand: six problem lines with exit 1 on the real file, the plain `File not found:` sentence with exit 2 on a missing path, and the plain `Expected columns:` sentence with exit 2 on the bad-header fixture — no traceback in either case. Added the rule to `AGENTS.md`: report every problem with its row, no traceback for a user's mistake.
+
+---
+
+Q: how to run tests in debug mode
+
+A: In VS Code: Command Palette, **Python: Configure Tests**, pytest, root directory. Set a breakpoint (for example line 314 of `test_mailroom.py`), open the Testing panel, and click **Debug Test** next to the test. In the terminal: `uv run pytest -k test_sara_is_a_problem_for_a_non_example_email --trace` pauses at the start of that test, and `uv run pytest --pdb` pauses where a test fails. At the `(Pdb)` prompt: `n` next line, `s` step into, `c` continue, `p name` print a value, `q` quit.
+
+---
+
+Q: not able to follow these. give some easy way
+
+A: In the terminal, run `uv run pytest --trace -k sara`. It pauses at the start of Sara's test. Type `n` and Enter to run one line, `p sara` to see a value (after the line that creates it has run), and `q` to quit. Nothing needs installing or setting up.
+
+---
+
+Q: no tell again for using debugger like IntelliJ
+
+A: Click left of the line number for a red breakpoint, right-click the green icon beside the test's `def` line and choose **Debug Test**, then use F10, F11 and F5. The extensions are installed, but `.vscode/settings.json` tells VS Code to look for tests in `src`, where there are none (`uv run pytest src --collect-only -q` collects no tests). The tests are in `test_mailroom.py` in the root folder, so `"src"` in `python.testing.pytestArgs` should be `"."`.
+
+---
+
+Q: not seeing green icon on test_mailroom.py file check what is missing why not able to see
+
+A: `.vscode/settings.json` still has `"src"` in `python.testing.pytestArgs`. pytest finds no tests there, so VS Code draws no icon. From the root folder `uv run pytest . --collect-only -q` finds 42 tests. Change `"src"` to `"."`, save, then run **Test: Refresh Tests**.
+
+---
+
+Q: what this means `assert len(report.subscribers) == 2, f"expected 2 good subscribers, got {len(report.subscribers)}"`
+
+A: It is a check with a message. `report.subscribers` is the list of good subscribers, `len(...)` counts them, and `== 2` asks whether the count is exactly 2. `assert` passes quietly if that is true. If it is false, the test fails and shows the text after the comma, an f-string whose `{...}` part is filled in with the real count, for example `expected 2 good subscribers, got 3`. The message is only there to make a failure easier to read.
+
+---

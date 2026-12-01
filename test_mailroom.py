@@ -19,10 +19,14 @@ from mailroom.checks import (
     check_issue,
 )
 from mailroom.issue import Issue
-from mailroom.signups import read_signups, parse_signups
+from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
+
+import pytest
 
 DATA_PATH = "data/subscribers.csv"
 SIGNUPS_PATH = "data/new-signups.csv"
+BAD_HEADER_SIGNUPS_PATH = "data/bad-header-signups.csv"
+MISSING_SIGNUPS_PATH = "data/does-not-exist.csv"
 
 
 def test_read_subscribers_returns_a_string() -> None:
@@ -275,29 +279,61 @@ def test_personalize_fills_in_first_name_and_leaves_unsubscribe_url_alone() -> N
     assert "{{unsubscribe_url}}" in result, f"expected {{{{unsubscribe_url}}}} left untouched, got:\n{result}"
 
 
-def test_new_signups_accepted_rows_are_maria_sara_tom_ines() -> None:
-    results = parse_signups(read_signups(SIGNUPS_PATH))
-    accepted_names = [result.first_name for result in results if result.accepted]
-    expected = ["Maria", "Sara", "Tom", "Ines"]
-    assert accepted_names == expected, f"expected {expected}, got {accepted_names}"
+RUN_DATE = date(2026, 11, 20)
 
 
-def test_new_signups_rejected_rows_are_omar_lena_kofi_hana() -> None:
-    results = parse_signups(read_signups(SIGNUPS_PATH))
-    rejected_names = [result.first_name for result in results if not result.accepted]
-    expected = ["Omar", "Lena", "Kofi", "Hana"]
-    assert rejected_names == expected, f"expected {expected}, got {rejected_names}"
+def test_new_signups_has_2_good_subscribers_and_6_problems() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    assert len(report.subscribers) == 2, f"expected 2 good subscribers, got {len(report.subscribers)}"
+    assert len(report.problems) == 6, f"expected 6 problems, got {len(report.problems)}"
 
 
-def test_rejected_rows_have_a_reason() -> None:
-    results = parse_signups(read_signups(SIGNUPS_PATH))
-    for result in results:
-        if not result.accepted:
-            assert result.reason, f"expected a reason for {result.first_name}, got {result.reason!r}"
+def test_new_signups_good_subscribers_are_maria_and_ines() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    names = [subscriber.first_name for subscriber in report.subscribers]
+    expected = ["Maria", "Ines"]
+    assert names == expected, f"expected {expected}, got {names}"
 
 
-def test_accepted_rows_have_no_reason() -> None:
-    results = parse_signups(read_signups(SIGNUPS_PATH))
-    for result in results:
-        if result.accepted:
-            assert result.reason is None, f"expected no reason for {result.first_name}, got {result.reason!r}"
+def test_new_signups_problem_rows_are_3_4_5_6_7_8() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    rows = [problem.row for problem in report.problems]
+    expected = [3, 4, 5, 6, 7, 8]
+    assert rows == expected, f"expected {expected}, got {rows}"
+
+
+def test_new_signups_problem_fields_are_email_consent_group_joined_on_email_joined_on() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    fields = [problem.field for problem in report.problems]
+    expected = ["email", "consent", "group", "joined_on", "email", "joined_on"]
+    assert fields == expected, f"expected {expected}, got {fields}"
+
+
+def test_sara_is_a_problem_for_a_non_example_email() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    sara = next(problem for problem in report.problems if problem.row == 7)
+    assert sara.field == "email", f"expected field 'email', got {sara.field!r}"
+    expected = "must be @example.com"
+    assert sara.message == expected, f"expected {expected!r}, got {sara.message!r}"
+
+
+def test_tom_is_a_problem_for_joining_after_the_run_date() -> None:
+    report = parse_signups(read_signups(SIGNUPS_PATH), RUN_DATE)
+    tom = next(problem for problem in report.problems if problem.row == 8)
+    assert tom.field == "joined_on", f"expected field 'joined_on', got {tom.field!r}"
+    expected = "cannot be after the run date"
+    assert tom.message == expected, f"expected {expected!r}, got {tom.message!r}"
+
+
+def test_reading_a_missing_signups_file_raises_a_plain_error() -> None:
+    with pytest.raises(SignupsFileProblem) as excinfo:
+        read_signups(MISSING_SIGNUPS_PATH)
+    expected = f"File not found: {MISSING_SIGNUPS_PATH}"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_reading_a_signups_file_with_wrong_columns_raises_a_plain_error() -> None:
+    with pytest.raises(SignupsFileProblem) as excinfo:
+        read_signups(BAD_HEADER_SIGNUPS_PATH)
+    expected = "Expected columns: first_name,last_name,email,group,joined_on,consent"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"

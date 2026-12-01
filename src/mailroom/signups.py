@@ -1,52 +1,84 @@
 from dataclasses import dataclass
+from datetime import date
 
 from pydantic import ValidationError
 
 from mailroom.subscriber import Subscriber
 
+EXPECTED_HEADER = "first_name,last_name,email,group,joined_on,consent"
+
+
+class SignupsFileProblem(Exception):
+    pass
+
 
 @dataclass
-class SignupResult:
-    first_name: str
-    last_name: str
-    accepted: bool
-    subscriber: Subscriber | None
-    reason: str | None
+class Problem:
+    row: int
+    field: str
+    message: str
+
+
+@dataclass
+class SignupsReport:
+    subscribers: list[Subscriber]
+    problems: list[Problem]
 
 
 def read_signups(path: str) -> str:
-    file = open(path)
+    try:
+        file = open(path)
+    except FileNotFoundError:
+        raise SignupsFileProblem(f"File not found: {path}")
     text = file.read()
     file.close()
+    header = text.strip().split("\n")[0]
+    if header != EXPECTED_HEADER:
+        raise SignupsFileProblem(f"Expected columns: {EXPECTED_HEADER}")
     return text
 
 
-def _describe_error(error: ValidationError) -> str:
-    first_error = error.errors()[0]
-    field = first_error["loc"][0]
-    return f"{field}: {first_error['msg']}"
+def _describe_errors(row: int, error: ValidationError) -> list[Problem]:
+    problems = []
+    for item in error.errors():
+        field = item["loc"][0]
+        problems.append(Problem(row, str(field), item["msg"]))
+    return problems
 
 
-def parse_signups(text: str) -> list[SignupResult]:
+def _signup_rule_violations(row: int, subscriber: Subscriber, run_date: date) -> list[Problem]:
+    problems = []
+    if not subscriber.email.endswith("@example.com"):
+        problems.append(Problem(row, "email", "must be @example.com"))
+    if subscriber.joined_on > run_date:
+        problems.append(Problem(row, "joined_on", "cannot be after the run date"))
+    return problems
+
+
+def parse_signups(text: str, run_date: date) -> SignupsReport:
     lines = text.strip().split("\n")
     rows = lines[1:]
-    results = []
-    for row in rows:
+    subscribers = []
+    problems = []
+    for row_number, row in enumerate(rows, start=2):
         fields = row.split(",")
-        first_name = fields[0]
-        last_name = fields[1]
         try:
             subscriber = Subscriber.model_validate(
                 {
-                    "first_name": first_name,
-                    "last_name": last_name,
+                    "first_name": fields[0],
+                    "last_name": fields[1],
                     "email": fields[2],
                     "group": fields[3],
                     "joined_on": fields[4],
                     "consent": fields[5],
                 }
             )
-            results.append(SignupResult(first_name, last_name, True, subscriber, None))
         except ValidationError as error:
-            results.append(SignupResult(first_name, last_name, False, None, _describe_error(error)))
-    return results
+            problems.extend(_describe_errors(row_number, error))
+            continue
+        violations = _signup_rule_violations(row_number, subscriber, run_date)
+        if violations:
+            problems.extend(violations)
+        else:
+            subscribers.append(subscriber)
+    return SignupsReport(subscribers, problems)
