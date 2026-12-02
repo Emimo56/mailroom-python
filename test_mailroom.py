@@ -23,6 +23,9 @@ from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
 from mailroom.send import write_dry_run_plan
 from mailroom.resend import (
     SendGuardError,
+    ServerResponseError,
+    EmailNotFoundError,
+    ServerUnreachableError,
     check_local_address,
     check_allowed_recipient,
     build_email,
@@ -32,6 +35,7 @@ from mailroom.resend import (
 
 import pytest
 import json
+import httpx
 
 DATA_PATH = "data/subscribers.csv"
 SIGNUPS_PATH = "data/new-signups.csv"
@@ -494,3 +498,47 @@ def test_get_email_status_returns_status_and_created_at() -> None:
     assert result.status == "delivered", f"expected delivered, got {result.status}"
     expected_created_at = "2026-12-02T17:04:38.671Z"
     assert result.created_at == expected_created_at, f"expected {expected_created_at}, got {result.created_at}"
+
+
+def test_send_one_raises_server_response_error_on_422() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(422, {"statusCode": 422, "name": "validation_error", "message": "Missing required field: subject"})
+
+    with pytest.raises(ServerResponseError) as excinfo:
+        send_one(issue, "delivered@resend.dev", "http://localhost:4000", "re_practice", post=fake_post)
+    expected = "Missing required field: subject"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_send_one_raises_server_unreachable_when_the_server_is_not_running() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        raise httpx.ConnectError("Connection refused")
+
+    with pytest.raises(ServerUnreachableError) as excinfo:
+        send_one(issue, "delivered@resend.dev", "http://localhost:4000", "re_practice", post=fake_post)
+    expected = "Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_get_email_status_raises_email_not_found_on_404() -> None:
+    def fake_get(url: str, headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(404, {"statusCode": 404, "name": "not_found", "message": "Email not found"})
+
+    with pytest.raises(EmailNotFoundError) as excinfo:
+        get_email_status("does-not-exist", "http://localhost:4000", "re_practice", get=fake_get)
+    expected = "Email id does-not-exist is unknown"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_get_email_status_raises_server_unreachable_when_the_server_is_not_running() -> None:
+    def fake_get(url: str, headers: dict[str, str]) -> FakeResponse:
+        raise httpx.ConnectError("Connection refused")
+
+    with pytest.raises(ServerUnreachableError) as excinfo:
+        get_email_status("270f5a9b-43d0-495c-9340-cb41cae322f1", "http://localhost:4000", "re_practice", get=fake_get)
+    expected = "Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"

@@ -14,7 +14,14 @@ from mailroom.checks import check_issue
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
 from mailroom.send import write_dry_run_plan
-from mailroom.resend import SendGuardError, send_one, get_email_status
+from mailroom.resend import (
+    SendGuardError,
+    ServerResponseError,
+    EmailNotFoundError,
+    ServerUnreachableError,
+    send_one,
+    get_email_status,
+)
 
 
 def main() -> None:
@@ -116,11 +123,15 @@ def main() -> None:
         api_key = os.environ.get("RESEND_API_KEY", "re_practice")
         try:
             result = send_one(issue, to_address, api_url, api_key)
-        except SendGuardError as error:
+        except (SendGuardError, ServerResponseError, ServerUnreachableError) as error:
             print(error)
             sys.exit(2)
         print(f"Status: {result.status_code}, id: {result.id}")
-        info = get_email_status(result.id, api_url, api_key)
+        try:
+            info = get_email_status(result.id, api_url, api_key)
+        except (EmailNotFoundError, ServerUnreachableError) as error:
+            print(error)
+            sys.exit(2)
         print(f"Email status: {info.status}")
         print(f"Created at: {info.created_at}")
 

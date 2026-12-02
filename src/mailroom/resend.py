@@ -25,6 +25,21 @@ class SendGuardError(Exception):
     pass
 
 
+class ServerResponseError(Exception):
+    pass
+
+
+class EmailNotFoundError(Exception):
+    pass
+
+
+class ServerUnreachableError(Exception):
+    pass
+
+
+UNREACHABLE_MESSAGE = "Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"
+
+
 def check_local_address(api_url: str) -> None:
     if urlparse(api_url).hostname != "localhost":
         raise SendGuardError("Refusing to send: RESEND_API_URL must be localhost")
@@ -59,12 +74,19 @@ def send_one(
     check_local_address(api_url)
     check_allowed_recipient(to)
     email = build_email(issue, to)
-    response = post(
-        f"{api_url}/emails",
-        json=email,
-        headers={"Authorization": f"Bearer {api_key}"},
-    )
+    try:
+        response = post(
+            f"{api_url}/emails",
+            json=email,
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+    except httpx.ConnectError:
+        raise ServerUnreachableError(UNREACHABLE_MESSAGE)
     body = response.json()
+    if response.status_code == 422:
+        message = body["message"]
+        assert isinstance(message, str)
+        raise ServerResponseError(message)
     email_id = body["id"]
     assert isinstance(email_id, str)
     return SendResult(status_code=response.status_code, id=email_id)
@@ -82,10 +104,15 @@ def get_email_status(
     api_key: str,
     get: GetFunc = httpx.get,
 ) -> EmailInfo:
-    response = get(
-        f"{api_url}/emails/{email_id}",
-        headers={"Authorization": f"Bearer {api_key}"},
-    )
+    try:
+        response = get(
+            f"{api_url}/emails/{email_id}",
+            headers={"Authorization": f"Bearer {api_key}"},
+        )
+    except httpx.ConnectError:
+        raise ServerUnreachableError(UNREACHABLE_MESSAGE)
+    if response.status_code == 404:
+        raise EmailNotFoundError(f"Email id {email_id} is unknown")
     body = response.json()
     status = body["status"]
     created_at = body["created_at"]

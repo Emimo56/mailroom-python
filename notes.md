@@ -254,3 +254,31 @@ Wrote all 9 tests first in `test_mailroom.py`, importing from `mailroom.resend`,
 Added `send-one` to `commands.py`'s CLI (reads `RESEND_API_URL`/`RESEND_API_KEY` from the environment, defaulting to `http://localhost:4000`/`re_practice`; catches `SendGuardError` and exits 2), and confirmed by hand against the real running practice server: `uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev` printed `Status: 200, id: ...` then `Email status: delivered`; `--to sara.ali@gmail.com` and `RESEND_API_URL=https://api.resend.com` were both refused with your exact messages and exit code 2, before any request went out. Added the rule to `AGENTS.md`: the key and the address come from the environment, and sending works only against localhost.
 
 ---
+
+Q: In `commands.py`, `RESEND_API_KEY` falls back to `"re_practice"` when the environment variable isn't set. Should `send-one` require the key to be set explicitly, or is that fallback fine for the practice server?
+
+A: Keep the fallback — fine for practice.
+
+---
+
+Q: Why does the key have to come from the environment rather than, say, a command-line flag or a config file checked into the repo?
+
+A: In the real world you don't pass a key on the command line or in a config file.
+
+---
+
+Q: What does the practice server send back for a request without a subject, and for `GET /emails/does-not-exist`? Then what happens if the server is stopped?
+
+A: `POST /emails` with no `subject` field: `422 Unprocessable Entity`, body `{"statusCode":422,"name":"validation_error","message":"Missing required field: subject"}`. `GET /emails/does-not-exist`: `404 Not Found`, body `{"statusCode":404,"name":"not_found","message":"Email not found"}`. After stopping the server and repeating the `GET`, there's no HTTP response at all — `curl` reports `(7) Failed to connect ... Connection refused` — because nothing is listening on port 4000 anymore.
+
+---
+
+Q: Handle each on purpose, tests first: a 422 shows the server's message and is never retried, a 404 says the id is unknown, and no connection says the practice server is not running and how to start it. Add to `AGENTS.md`: handle each status on purpose, never retry a 4xx.
+
+A: You chose: three new exceptions in `resend.py` (`ServerResponseError`, `EmailNotFoundError`, `ServerUnreachableError`), same shape as `SendGuardError`, raised there and caught in `commands.py`. Exact wording: a 422 prints the server's own `message` field as-is; a 404 prints `"Email id <id> is unknown"`; no connection prints `"Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"`.
+
+Wrote 4 tests first in `test_mailroom.py` (422 from `send_one`, connection failure from `send_one`, 404 from `get_email_status`, connection failure from `get_email_status`), importing the three new exception names — ran `uv run pytest` and got `ImportError: cannot import name 'ServerResponseError'`, as expected. Then in `resend.py`: `send_one` now checks `response.status_code == 422` before reading `body["id"]` and raises `ServerResponseError(body["message"])`; `get_email_status` checks `response.status_code == 404` and raises `EmailNotFoundError(f"Email id {email_id} is unknown")`; both wrap their `post`/`get` call in `try/except httpx.ConnectError` and raise `ServerUnreachableError` with the start-command message. `commands.py`'s `send-one` catches `(SendGuardError, ServerResponseError, ServerUnreachableError)` around `send_one` and `(EmailNotFoundError, ServerUnreachableError)` around `get_email_status`, same `print(error)` + `exit(2)` as before. No retry logic anywhere — a 4xx or a dropped connection ends the command.
+
+All 60 tests pass, `uv run pyright` is clean. Confirmed by hand: a one-off issue file with no `Subject:` line gave `send-one` the server's real `422` ("Missing required field: subject", exit 2); stopping the practice server and running `send-one` again gave the exact start-command message (exit 2); the 404 path is covered by the unit test only, since `send-one` always gets a fresh, real id back from the server so there's no way to hand it an unknown one by hand.
+
+---
