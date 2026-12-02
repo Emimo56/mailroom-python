@@ -477,11 +477,20 @@ def test_send_one_refuses_a_non_localhost_address_before_any_request() -> None:
         send_one(issue, "delivered@resend.dev", "https://api.resend.com", "re_practice", post=fake_post)
 
 
-def test_get_email_status_returns_the_status_field() -> None:
+def test_get_email_status_returns_status_and_created_at() -> None:
     def fake_get(url: str, headers: dict[str, str]) -> FakeResponse:
-        return FakeResponse(200, {"id": "270f5a9b-43d0-495c-9340-cb41cae322f1", "status": "delivered"})
+        return FakeResponse(
+            200,
+            {
+                "id": "270f5a9b-43d0-495c-9340-cb41cae322f1",
+                "status": "delivered",
+                "created_at": "2026-12-02T17:04:38.671Z",
+            },
+        )
 
     result = get_email_status(
         "270f5a9b-43d0-495c-9340-cb41cae322f1", "http://localhost:4000", "re_practice", get=fake_get
     )
-    assert result == "delivered", f"expected delivered, got {result}"
+    assert result.status == "delivered", f"expected delivered, got {result.status}"
+    expected_created_at = "2026-12-02T17:04:38.671Z"
+    assert result.created_at == expected_created_at, f"expected {expected_created_at}, got {result.created_at}"

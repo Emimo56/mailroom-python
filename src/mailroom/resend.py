@@ -70,17 +70,25 @@ def send_one(
     return SendResult(status_code=response.status_code, id=email_id)
 
 
+@dataclass
+class EmailInfo:
+    status: str
+    created_at: str
+
+
 def get_email_status(
     email_id: str,
     api_url: str,
     api_key: str,
     get: GetFunc = httpx.get,
-) -> str:
+) -> EmailInfo:
     response = get(
         f"{api_url}/emails/{email_id}",
         headers={"Authorization": f"Bearer {api_key}"},
     )
     body = response.json()
     status = body["status"]
+    created_at = body["created_at"]
     assert isinstance(status, str)
-    return status
+    assert isinstance(created_at, str)
+    return EmailInfo(status=status, created_at=created_at)

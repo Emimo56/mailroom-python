@@ -120,8 +120,9 @@ def main() -> None:
             print(error)
             sys.exit(2)
         print(f"Status: {result.status_code}, id: {result.id}")
-        status = get_email_status(result.id, api_url, api_key)
-        print(f"Email status: {status}")
+        info = get_email_status(result.id, api_url, api_key)
+        print(f"Email status: {info.status}")
+        print(f"Created at: {info.created_at}")
 
 
 if __name__ == "__main__":
