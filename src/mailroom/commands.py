@@ -12,6 +12,7 @@ from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
+from mailroom.send import write_dry_run_plan
 
 
 def main() -> None:
@@ -79,6 +80,23 @@ def main() -> None:
             for problem in report.problems:
                 print(f"Row {problem.row}: {problem.field}: {problem.message}")
             sys.exit(1)
+    elif command == "send":
+        path = options[0]
+        dry_run = "--dry-run" in options
+        file = open(path)
+        issue_text = file.read()
+        file.close()
+        issue = Issue(issue_text)
+        if dry_run:
+            text = read_subscribers("data/subscribers.csv")
+            subscribers = parse_subscribers(text)
+            problems = write_dry_run_plan(issue, subscribers, run_date, "outbox/plan.json")
+            if problems:
+                for problem in problems:
+                    print(problem)
+                sys.exit(1)
+            else:
+                print(f"Wrote outbox/plan.json with {len(subscribers)} emails")
 
 
 if __name__ == "__main__":

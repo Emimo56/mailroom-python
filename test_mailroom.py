@@ -20,8 +20,10 @@ from mailroom.checks import (
 )
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
+from mailroom.send import write_dry_run_plan
 
 import pytest
+import json
 
 DATA_PATH = "data/subscribers.csv"
 SIGNUPS_PATH = "data/new-signups.csv"
@@ -337,3 +339,54 @@ def test_reading_a_signups_file_with_wrong_columns_raises_a_plain_error() -> Non
         read_signups(BAD_HEADER_SIGNUPS_PATH)
     expected = "Expected columns: first_name,last_name,email,group,joined_on,consent"
     assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+SEND_RUN_DATE = date(2026, 12, 7)
+
+
+def test_dry_run_plan_has_24_entries(tmp_path) -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+    subscribers = parse_subscribers(read_subscribers(DATA_PATH))
+    plan_path = str(tmp_path / "plan.json")
+    problems = write_dry_run_plan(issue, subscribers, SEND_RUN_DATE, plan_path)
+    assert problems == [], f"expected no problems, got {problems}"
+    with open(plan_path) as file:
+        plan = json.load(file)
+    assert len(plan["emails"]) == 24, f"expected 24 entries, got {len(plan['emails'])}"
+
+
+def test_dry_run_plan_first_entry_is_fatima_with_filled_placeholders(tmp_path) -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+    subscribers = parse_subscribers(read_subscribers(DATA_PATH))
+    plan_path = str(tmp_path / "plan.json")
+    write_dry_run_plan(issue, subscribers, SEND_RUN_DATE, plan_path)
+    with open(plan_path) as file:
+        plan = json.load(file)
+    first = plan["emails"][0]
+    assert first["to"] == "fatima.ali@example.com", f"expected fatima.ali@example.com, got {first['to']}"
+    assert "Hi Fatima" in first["text"], f"expected 'Hi Fatima' in the text, got:\n{first['text']}"
+    assert "{{first_name}}" not in first["text"], f"expected no placeholders left, got:\n{first['text']}"
+    assert "{{company_address}}" not in first["text"], f"expected no placeholders left, got:\n{first['text']}"
+    assert "{{unsubscribe_url}}" not in first["text"], f"expected no placeholders left, got:\n{first['text']}"
+    assert "12 Leaf Lane, Portland, OR 97201" in first["text"], f"expected company address, got:\n{first['text']}"
+    assert "https://kettlebird.example/unsubscribe" in first["text"], f"expected unsubscribe link, got:\n{first['text']}"
+
+
+def test_dry_run_plan_includes_the_run_date(tmp_path) -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+    subscribers = parse_subscribers(read_subscribers(DATA_PATH))
+    plan_path = str(tmp_path / "plan.json")
+    write_dry_run_plan(issue, subscribers, SEND_RUN_DATE, plan_path)
+    with open(plan_path) as file:
+        plan = json.load(file)
+    assert plan["run_date"] == "2026-12-07", f"expected 2026-12-07, got {plan['run_date']}"
+
+
+def test_dry_run_plan_writes_nothing_when_the_issue_fails_the_check(tmp_path) -> None:
+    issue = Issue(read_issue("issues/issue-03-no-greeting.md"))
+    subscribers = parse_subscribers(read_subscribers(DATA_PATH))
+    plan_path = str(tmp_path / "plan.json")
+    problems = write_dry_run_plan(issue, subscribers, SEND_RUN_DATE, plan_path)
+    assert problems == ["Greeting is missing"], f"expected one problem, got {problems}"
+    import os
+    assert not os.path.exists(plan_path), "expected no plan.json to be written"
