@@ -21,6 +21,14 @@ from mailroom.checks import (
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
 from mailroom.send import write_dry_run_plan
+from mailroom.resend import (
+    SendGuardError,
+    check_local_address,
+    check_allowed_recipient,
+    build_email,
+    send_one,
+    get_email_status,
+)
 
 import pytest
 import json
@@ -390,3 +398,90 @@ def test_dry_run_plan_writes_nothing_when_the_issue_fails_the_check(tmp_path) ->
     assert problems == ["Greeting is missing"], f"expected one problem, got {problems}"
     import os
     assert not os.path.exists(plan_path), "expected no plan.json to be written"
+
+
+class FakeResponse:
+    def __init__(self, status_code: int, body: dict[str, object]) -> None:
+        self.status_code = status_code
+        self.body = body
+
+    def json(self) -> dict[str, object]:
+        return self.body
+
+
+def test_check_local_address_allows_localhost() -> None:
+    check_local_address("http://localhost:4000")  # must not raise
+
+
+def test_check_local_address_refuses_the_real_service() -> None:
+    with pytest.raises(SendGuardError) as excinfo:
+        check_local_address("https://api.resend.com")
+    expected = "Refusing to send: RESEND_API_URL must be localhost"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_check_allowed_recipient_allows_resend_dev() -> None:
+    check_allowed_recipient("delivered@resend.dev")  # must not raise
+
+
+def test_check_allowed_recipient_allows_example_com() -> None:
+    check_allowed_recipient("fatima.ali@example.com")  # must not raise
+
+
+def test_check_allowed_recipient_refuses_a_real_address() -> None:
+    with pytest.raises(SendGuardError) as excinfo:
+        check_allowed_recipient("sara.ali@gmail.com")
+    expected = "recipient must be @example.com or @resend.dev."
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_build_email_fills_placeholders_with_there_as_the_greeting() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+    result = build_email(issue, "delivered@resend.dev")
+    assert result["from"] == "onboarding@resend.dev", f"expected onboarding@resend.dev, got {result['from']}"
+    assert result["to"] == "delivered@resend.dev", f"expected delivered@resend.dev, got {result['to']}"
+    assert "Hi there" in result["text"], f"expected 'Hi there' in the text, got:\n{result['text']}"
+    assert "{{first_name}}" not in result["text"], f"expected no placeholders left, got:\n{result['text']}"
+    assert "{{unsubscribe_url}}" not in result["text"], f"expected no placeholders left, got:\n{result['text']}"
+
+
+def test_send_one_returns_the_status_code_and_id_from_the_server() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": "270f5a9b-43d0-495c-9340-cb41cae322f1"})
+
+    result = send_one(issue, "delivered@resend.dev", "http://localhost:4000", "re_practice", post=fake_post)
+    assert result.status_code == 200, f"expected 200, got {result.status_code}"
+    expected_id = "270f5a9b-43d0-495c-9340-cb41cae322f1"
+    assert result.id == expected_id, f"expected {expected_id}, got {result.id}"
+
+
+def test_send_one_refuses_a_real_address_before_any_request() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        raise AssertionError("should not send a request when the recipient is refused")
+
+    with pytest.raises(SendGuardError):
+        send_one(issue, "sara.ali@gmail.com", "http://localhost:4000", "re_practice", post=fake_post)
+
+
+def test_send_one_refuses_a_non_localhost_address_before_any_request() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        raise AssertionError("should not send a request when the address is refused")
+
+    with pytest.raises(SendGuardError):
+        send_one(issue, "delivered@resend.dev", "https://api.resend.com", "re_practice", post=fake_post)
+
+
+def test_get_email_status_returns_the_status_field() -> None:
+    def fake_get(url: str, headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": "270f5a9b-43d0-495c-9340-cb41cae322f1", "status": "delivered"})
+
+    result = get_email_status(
+        "270f5a9b-43d0-495c-9340-cb41cae322f1", "http://localhost:4000", "re_practice", get=fake_get
+    )
+    assert result == "delivered", f"expected delivered, got {result}"

@@ -1,3 +1,4 @@
+import os
 import sys
 from datetime import date
 
@@ -13,6 +14,7 @@ from mailroom.checks import check_issue
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
 from mailroom.send import write_dry_run_plan
+from mailroom.resend import SendGuardError, send_one, get_email_status
 
 
 def main() -> None:
@@ -22,6 +24,7 @@ def main() -> None:
     since_days = None
     since_text = None
     run_date_text = None
+    to_address = None
     i = 0
     while i < len(options):
         if options[i] == "--since-days":
@@ -32,6 +35,9 @@ def main() -> None:
             i = i + 2
         elif options[i] == "--run-date":
             run_date_text = options[i + 1]
+            i = i + 2
+        elif options[i] == "--to":
+            to_address = options[i + 1]
             i = i + 2
         else:
             i = i + 1
@@ -97,6 +103,25 @@ def main() -> None:
                 sys.exit(1)
             else:
                 print(f"Wrote outbox/plan.json with {len(subscribers)} emails")
+    elif command == "send-one":
+        if to_address is None:
+            print("send-one requires --to <address>")
+            sys.exit(2)
+        path = options[0]
+        file = open(path)
+        issue_text = file.read()
+        file.close()
+        issue = Issue(issue_text)
+        api_url = os.environ.get("RESEND_API_URL", "http://localhost:4000")
+        api_key = os.environ.get("RESEND_API_KEY", "re_practice")
+        try:
+            result = send_one(issue, to_address, api_url, api_key)
+        except SendGuardError as error:
+            print(error)
+            sys.exit(2)
+        print(f"Status: {result.status_code}, id: {result.id}")
+        status = get_email_status(result.id, api_url, api_key)
+        print(f"Email status: {status}")
 
 
 if __name__ == "__main__":

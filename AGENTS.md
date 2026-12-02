@@ -23,6 +23,7 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Pass Subscriber and Issue objects around, never raw rows or raw text.
 - Data from outside goes through the model before any code uses it.
 - Report every problem with its row. No traceback for a user's mistake.
+- The key and the address come from the environment. Sending works only against localhost.
 
 ## How I learn
 
