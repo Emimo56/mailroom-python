@@ -26,6 +26,7 @@ from mailroom.resend import (
     ServerResponseError,
     EmailNotFoundError,
     ServerUnreachableError,
+    AuthenticationError,
     check_local_address,
     check_allowed_recipient,
     build_email,
@@ -531,6 +532,18 @@ def test_get_email_status_raises_email_not_found_on_404() -> None:
     with pytest.raises(EmailNotFoundError) as excinfo:
         get_email_status("does-not-exist", "http://localhost:4000", "re_practice", get=fake_get)
     expected = "Email id does-not-exist is unknown"
+    assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def test_send_one_raises_authentication_error_on_401() -> None:
+    issue = Issue(read_issue("issues/issue-01.md"))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(401, {"statusCode": 401, "name": "authentication_error", "message": "Invalid API key"})
+
+    with pytest.raises(AuthenticationError) as excinfo:
+        send_one(issue, "delivered@resend.dev", "http://localhost:4000", "re_practice", post=fake_post)
+    expected = "Invalid API key"
     assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
 
 

@@ -282,3 +282,19 @@ Wrote 4 tests first in `test_mailroom.py` (422 from `send_one`, connection failu
 All 60 tests pass, `uv run pyright` is clean. Confirmed by hand: a one-off issue file with no `Subject:` line gave `send-one` the server's real `422` ("Missing required field: subject", exit 2); stopping the practice server and running `send-one` again gave the exact start-command message (exit 2); the 404 path is covered by the unit test only, since `send-one` always gets a fresh, real id back from the server so there's no way to hand it an unknown one by hand.
 
 ---
+
+Q: The error body has three fields (`statusCode`, `name`, `message`) — which one does Mailroom show? Why is a 422 never retried?
+
+A: Only `message`. `statusCode` and `name` are read off the response but never surfaced. A 422 means the request itself was malformed — retrying would send the exact same bad request and get the exact same 422 back; nothing changes unless the code building the request changes. (Different from a dropped connection, where the failure is transient and a retry could succeed.)
+
+---
+
+Q: Modify — what would Mailroom do with a 401 from the real service? Add a test for it.
+
+A: You chose: handle it like 422 (a new exception, server's message shown, never retried), but as its own distinct type rather than reusing `ServerResponseError` — `AuthenticationError`, raised on `status_code == 401` with the server's raw `message` field.
+
+Wrote the test first (`test_send_one_raises_authentication_error_on_401`), importing `AuthenticationError`, which didn't exist yet — ran `uv run pytest` and got `ImportError: cannot import name 'AuthenticationError'`, as expected. Added the class to `resend.py` and a check in `send_one` (`if response.status_code == 401: ... raise AuthenticationError(message)`, checked before the existing 422 check), and added `AuthenticationError` to the exception tuple `commands.py` catches around `send_one`.
+
+All 61 tests pass, `uv run pyright` is clean. Could not confirm by hand: the practice server (`npx emulate@0.12.3 start --service resend`) doesn't actually check the key — `RESEND_API_KEY=wrong_key` and a raw `curl` with `Authorization: Bearer wrong_key` both still got `200 OK`. So this path, like the 404 path, is unit-test only.
+
+---

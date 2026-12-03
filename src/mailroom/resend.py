@@ -37,6 +37,10 @@ class ServerUnreachableError(Exception):
     pass
 
 
+class AuthenticationError(Exception):
+    pass
+
+
 UNREACHABLE_MESSAGE = "Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"
 
 
@@ -83,6 +87,10 @@ def send_one(
     except httpx.ConnectError:
         raise ServerUnreachableError(UNREACHABLE_MESSAGE)
     body = response.json()
+    if response.status_code == 401:
+        message = body["message"]
+        assert isinstance(message, str)
+        raise AuthenticationError(message)
     if response.status_code == 422:
         message = body["message"]
         assert isinstance(message, str)

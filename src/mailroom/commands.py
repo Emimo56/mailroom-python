@@ -19,6 +19,7 @@ from mailroom.resend import (
     ServerResponseError,
     EmailNotFoundError,
     ServerUnreachableError,
+    AuthenticationError,
     send_one,
     get_email_status,
 )
@@ -123,7 +124,7 @@ def main() -> None:
         api_key = os.environ.get("RESEND_API_KEY", "re_practice")
         try:
             result = send_one(issue, to_address, api_url, api_key)
-        except (SendGuardError, ServerResponseError, ServerUnreachableError) as error:
+        except (SendGuardError, ServerResponseError, ServerUnreachableError, AuthenticationError) as error:
             print(error)
             sys.exit(2)
         print(f"Status: {result.status_code}, id: {result.id}")
