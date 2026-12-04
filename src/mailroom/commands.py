@@ -1,5 +1,7 @@
+import asyncio
 import os
 import sys
+import time
 from datetime import date
 
 from mailroom.subscribers import (
@@ -13,7 +15,7 @@ from mailroom.send_date import next_send_date
 from mailroom.checks import check_issue
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
-from mailroom.send import write_dry_run_plan
+from mailroom.send import build_plan, write_dry_run_plan, send_plan_sequential, send_plan_concurrent
 from mailroom.resend import (
     SendGuardError,
     ServerResponseError,
@@ -33,6 +35,8 @@ def main() -> None:
     since_text = None
     run_date_text = None
     to_address = None
+    latency = None
+    at_once = None
     i = 0
     while i < len(options):
         if options[i] == "--since-days":
@@ -46,6 +50,12 @@ def main() -> None:
             i = i + 2
         elif options[i] == "--to":
             to_address = options[i + 1]
+            i = i + 2
+        elif options[i] == "--latency":
+            latency = float(options[i + 1])
+            i = i + 2
+        elif options[i] == "--at-once":
+            at_once = int(options[i + 1])
             i = i + 2
         else:
             i = i + 1
@@ -111,6 +121,35 @@ def main() -> None:
                 sys.exit(1)
             else:
                 print(f"Wrote outbox/plan.json with {len(subscribers)} emails")
+        else:
+            if latency is None:
+                print("send requires --latency <seconds>")
+                sys.exit(2)
+            problems = check_issue(issue)
+            if problems:
+                for problem in problems:
+                    print(problem)
+                sys.exit(1)
+            text = read_subscribers("data/subscribers.csv")
+            subscribers = parse_subscribers(text)
+            plan = build_plan(issue, subscribers, run_date)
+            emails = plan["emails"]
+            assert isinstance(emails, list)
+            api_url = os.environ.get("RESEND_API_URL", "http://localhost:4000")
+            api_key = os.environ.get("RESEND_API_KEY", "re_practice")
+            try:
+                start = time.perf_counter()
+                if at_once is None:
+                    results = send_plan_sequential(emails, api_url, api_key, latency)
+                else:
+                    results = asyncio.run(
+                        send_plan_concurrent(emails, api_url, api_key, latency, at_once)
+                    )
+                elapsed = time.perf_counter() - start
+            except (SendGuardError, ServerResponseError, ServerUnreachableError, AuthenticationError) as error:
+                print(error)
+                sys.exit(2)
+            print(f"Sent {len(results)} emails in {elapsed:.2f}s")
     elif command == "send-one":
         if to_address is None:
             print("send-one requires --to <address>")

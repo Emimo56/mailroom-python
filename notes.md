@@ -298,3 +298,17 @@ Wrote the test first (`test_send_one_raises_authentication_error_on_401`), impor
 All 61 tests pass, `uv run pyright` is clean. Could not confirm by hand: the practice server (`npx emulate@0.12.3 start --service resend`) doesn't actually check the key — `RESEND_API_KEY=wrong_key` and a raw `curl` with `Authorization: Bearer wrong_key` both still got `200 OK`. So this path, like the 404 path, is unit-test only.
 
 ---
+
+Q: Test the failures by hand against the running practice server, without changing any project files: send without a subject and fetch an unknown id; then point `RESEND_API_URL` at `http://localhost:4999`, where nothing runs.
+
+A: Ran all three outside the project (a scratch issue file with no `Subject:` line, and a scratch script calling `get_email_status` directly, both in the scratchpad, not committed):
+
+| Test | Pass/Fail | What I found |
+|---|---|---|
+| Send with no `Subject:` line | Pass | Exit 2, `Missing required field: subject` — the server's real 422 message, via `ServerResponseError` |
+| `GET` an unknown email id | Pass | `EmailNotFoundError: Email id unknown-id-does-not-exist is unknown` — the real 404 path, confirmed by hand for the first time (previously unit-test only) |
+| `RESEND_API_URL=http://localhost:4999` (nothing listening) | Pass | Exit 2, `Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend` — `ServerUnreachableError` from a dropped connection |
+
+All three matched the behavior already coded and unit-tested; nothing in the project changed.
+
+---

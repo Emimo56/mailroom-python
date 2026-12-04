@@ -20,7 +20,7 @@ from mailroom.checks import (
 )
 from mailroom.issue import Issue
 from mailroom.signups import read_signups, parse_signups, SignupsFileProblem
-from mailroom.send import write_dry_run_plan
+from mailroom.send import write_dry_run_plan, send_plan_sequential, send_plan_concurrent
 from mailroom.resend import (
     SendGuardError,
     ServerResponseError,
@@ -37,6 +37,7 @@ from mailroom.resend import (
 import pytest
 import json
 import httpx
+import asyncio
 
 DATA_PATH = "data/subscribers.csv"
 SIGNUPS_PATH = "data/new-signups.csv"
@@ -523,6 +524,80 @@ def test_send_one_raises_server_unreachable_when_the_server_is_not_running() -> 
         send_one(issue, "delivered@resend.dev", "http://localhost:4000", "re_practice", post=fake_post)
     expected = "Practice server is not running. Start it with: npx emulate@0.12.3 start --service resend"
     assert str(excinfo.value) == expected, f"expected {expected!r}, got {str(excinfo.value)!r}"
+
+
+def make_plan_emails(count: int) -> list[dict[str, str]]:
+    return [
+        {"from": "onboarding@resend.dev", "to": f"user{i}@example.com", "subject": "s", "text": "t"}
+        for i in range(count)
+    ]
+
+
+def test_send_plan_sequential_waits_latency_before_each_request() -> None:
+    waited: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        waited.append(seconds)
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": "x"})
+
+    emails = make_plan_emails(3)
+    send_plan_sequential(emails, "http://localhost:4000", "re_practice", 0.3, post=fake_post, sleep=fake_sleep)
+    assert waited == [0.3, 0.3, 0.3], f"expected three 0.3s waits, got {waited}"
+
+
+def test_send_plan_sequential_returns_results_in_plan_order() -> None:
+    def fake_sleep(seconds: float) -> None:
+        pass
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": json["to"]})
+
+    emails = make_plan_emails(5)
+    results = send_plan_sequential(emails, "http://localhost:4000", "re_practice", 0.3, post=fake_post, sleep=fake_sleep)
+    ids = [result.id for result in results]
+    expected = [email["to"] for email in emails]
+    assert ids == expected, f"expected {expected}, got {ids}"
+
+
+def test_send_plan_concurrent_keeps_plan_order_even_when_later_ones_finish_first() -> None:
+    delays = iter([0.03, 0.02, 0.01, 0.0, 0.0])
+
+    async def fake_sleep(seconds: float) -> None:
+        await asyncio.sleep(next(delays))
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": json["to"]})
+
+    emails = make_plan_emails(5)
+    results = asyncio.run(
+        send_plan_concurrent(emails, "http://localhost:4000", "re_practice", 0.3, 5, post=fake_post, sleep=fake_sleep)
+    )
+    ids = [result.id for result in results]
+    expected = [email["to"] for email in emails]
+    assert ids == expected, f"expected {expected}, got {ids}"
+
+
+def test_send_plan_concurrent_never_runs_more_than_at_once() -> None:
+    current = 0
+    max_seen = 0
+
+    async def fake_sleep(seconds: float) -> None:
+        nonlocal current, max_seen
+        current += 1
+        max_seen = max(max_seen, current)
+        await asyncio.sleep(0)
+        current -= 1
+
+    def fake_post(url: str, json: dict[str, object], headers: dict[str, str]) -> FakeResponse:
+        return FakeResponse(200, {"id": json["to"]})
+
+    emails = make_plan_emails(24)
+    asyncio.run(
+        send_plan_concurrent(emails, "http://localhost:4000", "re_practice", 0.3, 5, post=fake_post, sleep=fake_sleep)
+    )
+    assert max_seen <= 5, f"expected at most 5 concurrent, got {max_seen}"
 
 
 def test_get_email_status_raises_email_not_found_on_404() -> None:

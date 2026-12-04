@@ -68,16 +68,12 @@ class SendResult:
     id: str
 
 
-def send_one(
-    issue: Issue,
-    to: str,
+def post_email(
+    email: dict[str, str],
     api_url: str,
     api_key: str,
     post: PostFunc = httpx.post,
 ) -> SendResult:
-    check_local_address(api_url)
-    check_allowed_recipient(to)
-    email = build_email(issue, to)
     try:
         response = post(
             f"{api_url}/emails",
@@ -98,6 +94,19 @@ def send_one(
     email_id = body["id"]
     assert isinstance(email_id, str)
     return SendResult(status_code=response.status_code, id=email_id)
+
+
+def send_one(
+    issue: Issue,
+    to: str,
+    api_url: str,
+    api_key: str,
+    post: PostFunc = httpx.post,
+) -> SendResult:
+    check_local_address(api_url)
+    check_allowed_recipient(to)
+    email = build_email(issue, to)
+    return post_email(email, api_url, api_key, post)
 
 
 @dataclass

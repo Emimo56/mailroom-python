@@ -25,10 +25,11 @@ It reads the subscribers, checks an issue, and sends it to a practice mail serve
 - Report every problem with its row. No traceback for a user's mistake.
 - The key and the address come from the environment. Sending works only against localhost.
 - Handle each status on purpose. Never retry a 4xx.
+- `send` can send with a limit on how many run at once (`--at-once`); results still come back in plan order, not finish order.
 
 ## How I learn
 
-- I am new to Python. I have completed up to 14.7 of https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/ and I update this number as I learn.
+- I am new to Python. I have completed up to 14.8 of https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/ and I update this number as I learn.
 - Write only with what I have learned. If something new would really help, stop and tell me its name in one line. I decide.
 - Teach new code using PRIMM-AI+, from https://agentfactory.panaversity.org/building-ai-workers/programming-fundamentals/you-read-the-agent-writes/. For each new piece of code, run the loop in order:
   1. **Predict** — show me the piece of code. Say nothing about what it does. I write down my guess first.
